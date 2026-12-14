@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -33,6 +34,19 @@ var httpClient = &http.Client{Timeout: 15 * time.Second}
 // the current directory so it can live at a repo root.
 const DefaultFilename = "humblskills.json"
 
+// LockedSchema makes older clients reject locks instead of installing latest.
+const LockedSchema = 2
+
+var commitPattern = regexp.MustCompile("^[0-9a-f]{40}$")
+var digestPattern = regexp.MustCompile("^[0-9a-f]{64}$")
+
+// Pin identifies immutable skill content in a locally configured registry.
+type Pin struct {
+	Registry string `json:"registry"`
+	Commit   string `json:"commit"`
+	Digest   string `json:"dir_sha"`
+}
+
 // Skill is one entry in a skillset. Version is informational (the version
 // captured at export time); `sync` installs whatever the registry currently
 // ships, matching `install` semantics.
@@ -52,8 +66,9 @@ type Registry struct {
 
 // Set is the full skillset document.
 type Set struct {
-	SchemaVersion int     `json:"schema_version"`
-	Skills        []Skill `json:"skills"`
+	Pins          map[string]Pin `json:"pins,omitempty"`
+	SchemaVersion int            `json:"schema_version"`
+	Skills        []Skill        `json:"skills"`
 	// Registries, when present, lists the named registries needed to resolve
 	// Skills. Additive: older CLIs ignore it and hand-written files may omit
 	// it entirely.
@@ -100,7 +115,19 @@ func (s *Set) Names() []string {
 
 // Validate checks the document is well-formed and safe to act on.
 func (s *Set) Validate() error {
-	if s.SchemaVersion != SchemaVersion {
+	if s.SchemaVersion == LockedSchema {
+		if len(s.Skills) == 0 || len(s.Pins) != len(s.Skills) {
+			return fmt.Errorf("locked skillset needs one pin per skill")
+		}
+		for _, skill := range s.Skills {
+			pin := s.Pins[skill.Name]
+			if pin.Registry == "" || skill.Version == "" || !commitPattern.MatchString(pin.Commit) || !digestPattern.MatchString(pin.Digest) {
+				return fmt.Errorf("invalid pin for %q", skill.Name)
+			}
+		}
+	} else if len(s.Pins) > 0 {
+		return fmt.Errorf("pins require schema_version 2")
+	} else if s.SchemaVersion != SchemaVersion {
 		return fmt.Errorf("unsupported skillset schema_version %d (expected %d)", s.SchemaVersion, SchemaVersion)
 	}
 	seen := map[string]bool{}

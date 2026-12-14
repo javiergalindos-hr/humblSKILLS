@@ -24,10 +24,11 @@ type Source struct {
 
 // Skill is one entry in the registry.
 type Skill struct {
-	Name        string `json:"name"`
-	Version     string `json:"version"`
-	Description string `json:"description"`
-	Category    string `json:"category,omitempty"`
+	PinnedCommit string `json:"-"` // only set by locked skillset sync
+	Name         string `json:"name"`
+	Version      string `json:"version"`
+	Description  string `json:"description"`
+	Category     string `json:"category,omitempty"`
 	// Role is the optional target role this skill is scoped to (closed set,
 	// see frontmatter.Roles). Empty means unscoped; single-valued like
 	// Category. Used to sub-group skills within a registry when browsing.
