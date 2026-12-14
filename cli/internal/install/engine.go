@@ -159,7 +159,13 @@ func (e *Engine) Execute(reg *registry.Registry, plan []Step, opts ExecuteOpts) 
 			Skill: step.Skill.Name,
 			IsDep: step.IsDep,
 		})
-		stepRes, err := e.installOne(reg, step, opts, adapterIndex, m)
+		source := reg
+		if step.Skill.PinnedCommit != "" {
+			snapshot := *reg
+			snapshot.Source.SHA = step.Skill.PinnedCommit
+			source = &snapshot
+		}
+		stepRes, err := e.installOne(source, step, opts, adapterIndex, m)
 		if err != nil {
 			opts.OnEvent.emit(Event{
 				Phase: PhaseError,

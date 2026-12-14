@@ -528,3 +528,14 @@ serving the last version whose path matched.
 Content is licensed under [CC-BY-4.0](LICENSE). If Go source code licensing
 becomes a concern later, the CLI code under `cli/` may be dual-licensed MIT —
 but that has not been done yet.
+
+### Pin an installed skillset
+
+Use `humblskills export --locked -o humblskills.lock.json` on a machine with
+a populated install manifest. Configure the same registry names locally on the
+recipient, then run `humblskills sync humblskills.lock.json`. Schema 2 pins the
+registry name, source commit, version and directory hash of each installed skill.
+The receiver verifies the archived skills and their dependencies before installation.
+It expects the standard skills/<name>/SKILL.md repository layout. Pins describe
+the registry release, excluding local edits. An older client rejects schema 2.
+Ordinary exports keep schema 1 and follow the current registry.
