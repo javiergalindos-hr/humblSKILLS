@@ -171,14 +171,15 @@ func Extract(tarPath, skillPath, destDir string) error {
 
 		switch hdr.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(outPath, os.FileMode(hdr.Mode)&0o777|0o700); err != nil {
+			// GitHub archives can include group write bits. Match the registry checkout even with umask 002.
+			if err := os.MkdirAll(outPath, os.FileMode(hdr.Mode)&0o755|0o700); err != nil {
 				return fmt.Errorf("mkdir %s: %w", outPath, err)
 			}
 		case tar.TypeReg, tar.TypeRegA:
 			if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
 				return fmt.Errorf("mkdir parent %s: %w", outPath, err)
 			}
-			if err := writeFile(outPath, tr, os.FileMode(hdr.Mode)&0o777); err != nil {
+			if err := writeFile(outPath, tr, os.FileMode(hdr.Mode)&0o755); err != nil {
 				return err
 			}
 			matched++

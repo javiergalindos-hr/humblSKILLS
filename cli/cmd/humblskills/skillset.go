@@ -89,6 +89,7 @@ func runInit(app *App, path string, fromInstalled, force bool) error {
 
 func newExportCmd(app *App) *cobra.Command {
 	var output string
+	var locked bool
 	cmd := &cobra.Command{
 		Use:   "export",
 		Short: "Write a shareable skillset file from your installed skills",
@@ -97,16 +98,17 @@ func newExportCmd(app *App) *cobra.Command {
 			"teammates run 'humblskills sync' to install the same set.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runExport(app, output)
+			return runExport(app, output, locked)
 		},
 	}
 	cmd.Flags().StringVarP(&output, "output", "o", skillset.DefaultFilename,
 		"skillset file to write")
+	cmd.Flags().BoolVar(&locked, "locked", false, "pin installed source commits and content hashes for reproducible sync")
 	cmd.AddCommand(newExportDesktopCmd(app))
 	return cmd
 }
 
-func runExport(app *App, output string) error {
+func runExport(app *App, output string, locked bool) error {
 	m, err := manifest.Load(app.Config.ManifestPath)
 	if err != nil {
 		return err
@@ -137,6 +139,11 @@ func runExport(app *App, output string) error {
 		}
 	}
 	set.Sort()
+	if locked {
+		if err := pinInstalled(set, m); err != nil {
+			return err
+		}
+	}
 
 	if app.Config.JSON {
 		return app.UI.JSON(set)
@@ -203,13 +210,21 @@ func runSync(app *App, path string, f installFlags, prune bool) error {
 	// missing ones to the profile and walk the user through a token for
 	// private ones. Non-fatal — unreadable registries surface as per-skill
 	// "not found" warnings below.
-	bootstrapSkillsetRegistries(app, set)
+	if set.SchemaVersion != skillset.LockedSchema {
+		bootstrapSkillsetRegistries(app, set)
+	}
 
 	adapterList, err := app.Adapters()
 	if err != nil {
 		return fmt.Errorf("load adapters: %w", err)
 	}
 	loaded := app.loadRegistries()
+	if set.SchemaVersion == skillset.LockedSchema {
+		loaded, err = app.lockedRegistries(set, loaded)
+		if err != nil {
+			return err
+		}
+	}
 	anyLoaded := false
 	for _, rs := range loaded {
 		if rs.Err == nil {
