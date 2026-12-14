@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.61.0-pre](https://github.com/jjfantini/humblSKILLS/compare/v2.60.0...v2.61.0-pre) (2026-12-14)
+
+
+### Features
+
+* support locked skillset exports and reproducible sync ([3f77979](https://github.com/jjfantini/humblSKILLS/commit/3f77979b9f4470553f9aaf5511a7bb711345555f))
+* support locked skillset exports and reproducible sync ([b1bdfa2](https://github.com/jjfantini/humblSKILLS/commit/b1bdfa276acc7023a59e47c0381d62e10af52c3b))
+
 ## [2.60.0](https://github.com/jjfantini/humblSKILLS/compare/v2.59.0...v2.60.0) (2026-11-25)
 
 
