@@ -3,7 +3,7 @@
 // The CLI is invoked as:
 //
 //	claude -p "<prompt>" --output-format stream-json --verbose \
-//	       --permission-mode acceptEdits
+//	       --permission-mode acceptEdits <isolation flags>
 //
 // The harness stages the skill and input files under <scratch>/skill/ and
 // <scratch>/inputs/ before invocation, and `cmd.Dir` is set to <scratch>.
@@ -14,6 +14,12 @@
 //
 // --permission-mode acceptEdits is required for headless -p runs; the
 // default mode asks for per-tool approval which blocks indefinitely.
+//
+// Runs are isolated from the machine they run on: no MCP servers, no user
+// settings, CLAUDE.md or installed skills, and only the file and shell tools.
+// Otherwise a run could reach live systems through the user's MCP servers,
+// and the no_skill arm could load the installed copy of the skill under test.
+// The staged ./skill directory is unaffected: the agent reads it as files.
 //
 // Users can customize via CLAUDE_CODE_EXTRA_ARGS (space-separated) in
 // their profile for experimentation without editing this file.
@@ -26,6 +32,19 @@ import (
 	"github.com/jjfantini/humblSKILLS/cli/v2/internal/eval/runner"
 	"github.com/jjfantini/humblSKILLS/cli/v2/internal/eval/runner/clitool"
 )
+
+// evalTools is the tool surface every eval session gets.
+const evalTools = "Bash,Read,Write,Edit,Glob,Grep"
+
+// isolationArgs cut the session off from user-level configuration.
+var isolationArgs = []string{
+	"--strict-mcp-config",
+	"--setting-sources", "project",
+	"--disable-slash-commands",
+	"--no-session-persistence",
+	"--tools", evalTools,
+	"--allowedTools", evalTools,
+}
 
 // New returns a claudecode runner.
 func New() *clitool.Runner {
@@ -41,6 +60,7 @@ func New() *clitool.Runner {
 				"--verbose",
 				"--permission-mode", "acceptEdits",
 			}
+			args = append(args, isolationArgs...)
 			if req.Model != "" {
 				args = append(args, "--model", req.Model)
 			}
@@ -55,21 +75,45 @@ func New() *clitool.Runner {
 }
 
 // parseEvent recognizes the subset of Claude Code stream-json events we
-// care about: tool_use and the final result event with usage.
+// care about: tool_use blocks inside assistant messages, and the final
+// result event with cumulative usage and cost.
+//
+// Usage is read from the result event only. Assistant messages repeat their
+// own usage on every content block, so adding those up would double count.
 func parseEvent(line []byte) clitool.Event {
 	m, err := clitool.ParseJSONEvent(line)
 	if err != nil || m == nil {
 		return clitool.Event{}
 	}
 	var ev clitool.Event
-	if t, _ := m["type"].(string); t == "tool_use" {
-		if name, _ := m["name"].(string); name != "" {
-			ev.ToolName = name
+	switch t, _ := m["type"].(string); t {
+	case "tool_use":
+		ev.ToolName, _ = m["name"].(string)
+	case "assistant":
+		msg, _ := m["message"].(map[string]any)
+		blocks, _ := msg["content"].([]any)
+		for _, b := range blocks {
+			block, _ := b.(map[string]any)
+			if bt, _ := block["type"].(string); bt != "tool_use" {
+				continue
+			}
+			if name, _ := block["name"].(string); name != "" {
+				ev.ToolNames = append(ev.ToolNames, name)
+			}
 		}
-	}
-	if usage, ok := m["usage"].(map[string]any); ok {
-		ev.PromptTokensDelta = intField(usage, "input_tokens")
-		ev.CompletionTokensDelta = intField(usage, "output_tokens")
+	case "result":
+		if usage, ok := m["usage"].(map[string]any); ok {
+			// input_tokens is only the uncached remainder. With prompt
+			// caching nearly all input is in the two cache fields.
+			ev.CacheReadTokensDelta = intField(usage, "cache_read_input_tokens")
+			ev.CacheCreationTokensDelta = intField(usage, "cache_creation_input_tokens")
+			ev.PromptTokensDelta = intField(usage, "input_tokens") +
+				ev.CacheReadTokensDelta + ev.CacheCreationTokensDelta
+			ev.CompletionTokensDelta = intField(usage, "output_tokens")
+		}
+		if cost, ok := m["total_cost_usd"].(float64); ok {
+			ev.CostUSDDelta = cost
+		}
 	}
 	return ev
 }

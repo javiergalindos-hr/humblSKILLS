@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/jjfantini/humblSKILLS/cli/v2/internal/eval/runner"
 	"github.com/jjfantini/humblSKILLS/cli/v2/internal/eval/runner/mock"
 	"github.com/jjfantini/humblSKILLS/cli/v2/internal/eval/scenarios"
 )
@@ -101,5 +102,60 @@ func TestHarnessEndToEndMockRunner(t *testing.T) {
 	})
 	if !found {
 		t.Fatalf("expected brain-snapshot-after dir for smart arm")
+	}
+}
+
+type modelSpy struct {
+	runner.Runner
+	got string
+}
+
+func (s *modelSpy) Execute(ctx context.Context, req runner.Request) (*runner.Result, error) {
+	s.got = req.Model
+	return s.Runner.Execute(ctx, req)
+}
+
+func TestHarnessPassesModelToRunner(t *testing.T) {
+	spy := &modelSpy{Runner: mock.New()}
+	h, err := New(Options{
+		SkillDir: buildSkill(t),
+		Scenarios: &scenarios.File{
+			SkillName: "demo", SchemaVersion: 1,
+			Configurations: []string{scenarios.ArmNoSkill},
+			Scenarios:      []scenarios.Scenario{{ID: "s1", Sessions: []scenarios.Session{{N: 1, Prompt: "p"}}}},
+		},
+		Runner:        spy,
+		WorkspaceRoot: t.TempDir(),
+		Model:         "model-under-test",
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if _, err := h.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if spy.got != "model-under-test" {
+		t.Errorf("runner got model %q", spy.got)
+	}
+}
+
+func TestPrepareSmartArmOmitsEvals(t *testing.T) {
+	skill := buildSkill(t)
+	if err := os.MkdirAll(filepath.Join(skill, "evals"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(skill, "evals", "scenarios.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := &Harness{opts: Options{SkillDir: skill}, iterDir: t.TempDir()}
+	dst, _, err := h.prepareSkillForArm(scenarios.ArmSmartSkill)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "evals")); !os.IsNotExist(err) {
+		t.Errorf("staged skill still contains evals/: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(skill, "evals", "scenarios.json")); err != nil {
+		t.Errorf("source evals/ must be left alone: %v", err)
 	}
 }

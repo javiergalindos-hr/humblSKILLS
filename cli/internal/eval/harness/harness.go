@@ -66,6 +66,10 @@ type Options struct {
 
 	// ScenarioFilter restricts which scenarios run (nil = all).
 	ScenarioFilter []string
+
+	// Model is passed to the runner for every session. Empty means the
+	// runner's own default.
+	Model string
 }
 
 // Event is emitted on the Events channel so the TUI can render progress.
@@ -342,6 +346,11 @@ func (h *Harness) prepareSkillForArm(arm string) (skillPath string, cleanup func
 		if err := fsutil.CopyTree(h.opts.SkillDir, dst, fsutil.Options{}); err != nil {
 			return "", nil, err
 		}
+		// evals/ holds the assertions. Leaving it in the staged skill would
+		// let the agent read the expected answers.
+		if err := os.RemoveAll(filepath.Join(dst, "evals")); err != nil {
+			return "", nil, err
+		}
 		return dst, func() {}, nil
 	}
 	return "", nil, fmt.Errorf("unknown arm %s", arm)
@@ -383,6 +392,7 @@ func (h *Harness) runSession(
 		InputFiles: sess.Files,
 		OutputDir:  outputDir,
 		Timeout:    sess.Timeout,
+		Model:      h.opts.Model,
 	}
 	start := time.Now()
 	res, err := h.opts.Runner.Execute(ctx, req)
@@ -414,6 +424,9 @@ func (h *Harness) runSession(
 		"total_tokens":      res.TotalTokens,
 		"prompt_tokens":     res.PromptTokens,
 		"completion_tokens": res.CompletionTokens,
+		"cache_read_tokens":     res.CacheReadTokens,
+		"cache_creation_tokens": res.CacheCreationTokens,
+		"model":                 h.opts.Model,
 		"duration_ms":       res.DurationMs,
 		"cost_usd":          res.CostUSD,
 	})

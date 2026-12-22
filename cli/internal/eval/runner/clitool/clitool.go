@@ -71,7 +71,13 @@ type Event struct {
 	PromptTokensDelta     int
 	CompletionTokensDelta int
 	TotalTokensDelta      int
-	ToolName              string // "" means not a tool-call event
+	// CacheReadTokensDelta / CacheCreationTokensDelta are the cached share
+	// of PromptTokensDelta, not an addition to it.
+	CacheReadTokensDelta     int
+	CacheCreationTokensDelta int
+	CostUSDDelta             float64  // cost reported by the CLI; 0 when it reports none
+	ToolName                 string   // "" means not a tool-call event
+	ToolNames                []string // for lines that carry several tool calls
 }
 
 // Runner wraps a Driver to satisfy runner.Runner.
@@ -186,8 +192,14 @@ func (r *Runner) Execute(ctx context.Context, req runner.Request) (*runner.Resul
 			result.PromptTokens += ev.PromptTokensDelta
 			result.CompletionTokens += ev.CompletionTokensDelta
 			result.TotalTokens += ev.TotalTokensDelta
+			result.CacheReadTokens += ev.CacheReadTokensDelta
+			result.CacheCreationTokens += ev.CacheCreationTokensDelta
+			result.CostUSD += ev.CostUSDDelta
 			if ev.ToolName != "" {
 				result.ToolCalls[ev.ToolName]++
+			}
+			for _, name := range ev.ToolNames {
+				result.ToolCalls[name]++
 			}
 		}
 	}

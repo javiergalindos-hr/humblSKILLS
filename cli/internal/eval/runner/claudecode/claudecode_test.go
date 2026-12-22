@@ -132,3 +132,44 @@ func TestIntField_HandlesFloatAndInt(t *testing.T) {
 		t.Errorf("non-numeric: got %d", got)
 	}
 }
+
+func TestParseEvent_UsageIncludesCachedInputAndCost(t *testing.T) {
+	ev := parseEvent([]byte(`{"type":"result","total_cost_usd":0.25,"usage":{"input_tokens":4,"cache_creation_input_tokens":3703,"cache_read_input_tokens":14257,"output_tokens":97}}`))
+	if ev.PromptTokensDelta != 17964 {
+		t.Errorf("PromptTokensDelta = %d, want 17964", ev.PromptTokensDelta)
+	}
+	if ev.CacheReadTokensDelta != 14257 || ev.CacheCreationTokensDelta != 3703 {
+		t.Errorf("cache deltas = %d read, %d creation", ev.CacheReadTokensDelta, ev.CacheCreationTokensDelta)
+	}
+	if ev.CostUSDDelta != 0.25 {
+		t.Errorf("CostUSDDelta = %v", ev.CostUSDDelta)
+	}
+}
+
+func TestParseEvent_ToolUseInsideAssistantMessage(t *testing.T) {
+	ev := parseEvent([]byte(`{"type":"assistant","message":{"content":[{"type":"text","text":"hi"},{"type":"tool_use","name":"Read"},{"type":"tool_use","name":"Bash"}],"usage":{"input_tokens":9,"output_tokens":9}}}`))
+	if len(ev.ToolNames) != 2 || ev.ToolNames[0] != "Read" || ev.ToolNames[1] != "Bash" {
+		t.Errorf("ToolNames = %v", ev.ToolNames)
+	}
+	if ev.PromptTokensDelta != 0 || ev.CompletionTokensDelta != 0 {
+		t.Errorf("assistant usage must not be counted: %+v", ev)
+	}
+}
+
+func TestArgs_IsolatesFromUserConfig(t *testing.T) {
+	args := New().D.Args(runner.Request{Prompt: "p"}, "/s", "/s/p")
+	want := map[string]string{
+		"--strict-mcp-config":      "",
+		"--disable-slash-commands": "",
+		"--setting-sources":        "project",
+		"--tools":                  evalTools,
+	}
+	for i, a := range args {
+		if v, ok := want[a]; ok && (v == "" || (i+1 < len(args) && args[i+1] == v)) {
+			delete(want, a)
+		}
+	}
+	if len(want) != 0 {
+		t.Errorf("missing isolation args %v in %v", want, args)
+	}
+}

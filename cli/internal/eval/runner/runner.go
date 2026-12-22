@@ -95,15 +95,20 @@ type Request struct {
 
 // Result is what every runner returns.
 type Result struct {
-	PromptTokens     int            `json:"prompt_tokens"`
-	CompletionTokens int            `json:"completion_tokens"`
-	TotalTokens      int            `json:"total_tokens"`
-	CostUSD          float64        `json:"cost_usd"`
-	DurationMs       int64          `json:"duration_ms"`
-	Transcript       []byte         `json:"-"` // written to transcript.txt alongside
-	ToolCalls        map[string]int `json:"tool_calls,omitempty"`
-	OutputFiles      []string       `json:"output_files,omitempty"`
-	Err              error          `json:"-"`
+	PromptTokens     int `json:"prompt_tokens"`
+	CompletionTokens int `json:"completion_tokens"`
+	TotalTokens      int `json:"total_tokens"`
+	// CacheReadTokens and CacheCreationTokens are the cached share of
+	// PromptTokens. They are already included in PromptTokens; they are
+	// broken out because they are billed at different rates.
+	CacheReadTokens     int            `json:"cache_read_tokens,omitempty"`
+	CacheCreationTokens int            `json:"cache_creation_tokens,omitempty"`
+	CostUSD             float64        `json:"cost_usd"`
+	DurationMs          int64          `json:"duration_ms"`
+	Transcript          []byte         `json:"-"` // written to transcript.txt alongside
+	ToolCalls           map[string]int `json:"tool_calls,omitempty"`
+	OutputFiles         []string       `json:"output_files,omitempty"`
+	Err                 error          `json:"-"`
 }
 
 // EstimateCost multiplies token counts against pricing. Safe against nil

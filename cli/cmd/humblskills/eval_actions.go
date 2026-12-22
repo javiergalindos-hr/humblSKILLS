@@ -79,6 +79,7 @@ func runEvalRun(app *App, skill string, f evalRunFlags) error {
 		RunsPerConfiguration: runs,
 		Parallel:             f.parallel,
 		ScenarioFilter:       f.scenarioIDs,
+		Model:                f.executor,
 	}
 	h, err := harness.New(opts)
 	if err != nil {
